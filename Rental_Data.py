@@ -152,6 +152,10 @@ df_quarterly_rent['Quarter Number']=list(range(1,25))
 print(df_quarterly_rent)
 
 
+print("\n\nCounting how many times each quarter appears:")
+print(df_quarterly_rent['Quarter'].value_counts().sort_index())
+
+
 print("\nCalculates the correlation between time and rent amount (filtered by All Bedroom types and All Property types)")
 print(df_quarterly_rent.corr(numeric_only=True)["VALUE"].abs().sort_values(ascending=False))
 
@@ -168,3 +172,33 @@ plt.xlabel("Quarter")
 plt.ylabel("Average Monthly Rent (€)")
 plt.title("Average Monthly Rent Over Time")
 plt.show()
+
+
+from sklearn.linear_model import LinearRegression
+
+# Creates two-dimensional series (X) as Quarter Number, and one-dimensional series (y) as VALUE
+X = df_quarterly_rent[["Quarter Number"]]
+y = df_quarterly_rent["VALUE"]
+
+print("\nThe shape of X (two-dimensional variable) and y (one-dimensional variable)")
+print(X.shape)
+print(y.shape)
+
+model=LinearRegression()
+model.fit(X,y)
+
+print("\nTesting what the model has learned: ")
+print("Intercept:", model.intercept_)
+print("Slope:", model.coef_)
+
+predictions = model.predict(X)
+
+print("Predicted Rental Values:")
+print(predictions)
+
+actual_rent=plt.scatter(X, y, label="Actual Rental Values")
+predicted_rent=plt.plot(predictions, label="Predicted Rental Values")
+plt.title("Combined Scatter Plot and Line Plot to show Real Rental Values and Predicted Rental Values")
+plt.legend()
+plt.show()
+
