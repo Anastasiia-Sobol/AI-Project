@@ -9,6 +9,8 @@ from sklearn.metrics import mean_absolute_error
 from sklearn.metrics import mean_squared_error
 from sklearn.metrics import r2_score
 from sklearn.preprocessing import StandardScaler
+from sklearn.model_selection import TimeSeriesSplit
+
 
 from keras.models import Sequential
 from keras.layers import Input
@@ -580,11 +582,18 @@ print(
 '''----------------Feature Engineering----------------'''
 
 feature_df = correlation_df.copy()
-
-# Extract the quarter of the year
 feature_df["Quarter_Number"] = pd.PeriodIndex(
     feature_df["Quarter"], freq="Q"
 ).quarter
+
+# Extract the quarter of the year
+feature_df["Quarter_Sin"] = np.sin(
+    2 * np.pi * (feature_df["Quarter_Number"] - 1) / 4
+)
+
+feature_df["Quarter_Cos"] = np.cos(
+    2 * np.pi * (feature_df["Quarter_Number"] - 1) / 4
+)
 
 # Earnings from the previous quarter
 feature_df["Lag_1"] = feature_df["VALUE"].shift(1)
@@ -686,7 +695,8 @@ print(
 
 features = [
     "Time",
-    "Quarter_Number",
+    "Quarter_Sin",
+    "Quarter_Cos",
     "Lag_1",
     "Lag_4",
     "Rolling_Mean_4",
@@ -708,6 +718,13 @@ Y_enhanced_train = Y_enhanced.loc[training_mask]
 X_enhanced_test = X_enhanced.loc[testing_mask]
 Y_enhanced_test = Y_enhanced.loc[testing_mask]
 
+# Confirm which features are being used
+print("\nFeatures Used in Enhanced Models:")
+print(X_enhanced_train.columns.tolist())
+
+print("\nNumber of Features:")
+print(X_enhanced_train.shape[1])
+
 print("\nEnhanced Model Data:")
 
 print("Training observations:", len(X_enhanced_train))
@@ -726,6 +743,8 @@ enhanced_model.fit(
 enhanced_predictions = enhanced_model.predict(
     X_enhanced_test
 )
+
+
 
 '''----------------Evaluating Enhanced Model----------------'''
 
@@ -914,3 +933,78 @@ print("\nAvailable Statistics:")
 print(
     df["Statistic Label"].unique()
 )
+
+'''----------------Comparing Enhanced Models----------------'''
+
+enhanced_nn_r2 = r2_score(
+    Y_enhanced_test,
+    enhanced_nn_predictions
+)
+
+print("\nEnhanced Neural Network Results:")
+
+print(f"Mean Absolute Error: €{enhanced_nn_mae:.2f}")
+print(f"Root Mean Squared Error: €{enhanced_nn_rmse:.2f}")
+print(f"R-Squared: {enhanced_nn_r2:.3f}")
+
+''' Comparing all four models'''
+
+results = pd.DataFrame({
+    "Model": [
+        "Linear Regression",
+        "Neural Network",
+        "Enhanced Linear Regression",
+        "Enhanced Neural Network"
+    ],
+
+    "MAE": [
+        mae,
+        nn_mae,
+        enhanced_mae,
+        enhanced_nn_mae
+    ],
+
+    "RMSE": [
+        rmse,
+        nn_rmse,
+        enhanced_rmse,
+        enhanced_nn_rmse
+    ],
+
+    "R-Squared": [
+        r2,
+        nn_r2,
+        enhanced_r2,
+        enhanced_nn_r2
+    ]
+})
+
+results = results.sort_values("MAE")
+
+print("\nComplete Model Comparison:")
+print(results.round(3).to_string(index=False))
+
+
+
+''' Naive and seasonal naive models '''
+
+naive_predictions = X_enhanced_test["Lag_1"]
+
+seasonal_naive_predictions = X_enhanced_test["Lag_4"]
+
+naive_mae = mean_absolute_error(
+    Y_enhanced_test,
+    naive_predictions
+)
+
+seasonal_naive_mae = mean_absolute_error(
+    Y_enhanced_test,
+    seasonal_naive_predictions
+)
+
+print(f"Naive MAE: €{naive_mae:.2f}")
+print(f"Seasonal Naive MAE: €{seasonal_naive_mae:.2f}")
+
+
+
+
