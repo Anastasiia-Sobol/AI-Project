@@ -1,0 +1,18 @@
+Sector,Quarter,Employment,Forecast_Quarter,Predicted_Class,Employment_Outlook,Estimated_Growth_Probability,Estimated_No_Growth_Probability
+Education (P),2026Q2,241000.0,2027Q2,1,Employment Growth,83.08167703018094,16.918322969819016
+Construction (F),2026Q2,159300.0,2027Q2,1,Employment Growth,80.46959148068248,19.530408519317533
+Manufacturing (C),2026Q2,256400.0,2027Q2,1,Employment Growth,78.79247643566156,21.207523564338427
+Transportation and storage (H),2026Q2,105300.0,2027Q2,1,Employment Growth,78.4489891869301,21.551010813069933
+Public administration and defence; compulsory social security (O),2026Q2,183200.0,2027Q2,1,Employment Growth,75.26021842756045,24.739781572439608
+"Professional, scientific and technical activities (M)",2026Q2,137400.0,2027Q2,1,Employment Growth,71.56031554936048,28.439684450639557
+Wholesale and retail trade; repair of motor vehicles and motorcycles (G),2026Q2,311200.0,2027Q2,1,Employment Growth,71.54158762291632,28.458412377083665
+Information and communication (J),2026Q2,113600.0,2027Q2,1,Employment Growth,70.03609682709211,29.963903172907912
+Financial and insurance activities (K),2026Q2,116000.0,2027Q2,1,Employment Growth,69.55286422076941,30.44713577923063
+Human health and social work activities (Q),2026Q2,338300.0,2027Q2,1,Employment Growth,69.14174159855287,30.858258401447163
+Administrative and support service activities (N),2026Q2,104800.0,2027Q2,1,Employment Growth,68.14187314869646,31.858126851303574
+Mining and quarrying (B),2026Q2,4400.0,2027Q2,1,Employment Growth,63.725485989588336,36.27451401041166
+"Electricity, water supply and waste management (D,E)",2026Q2,25500.0,2027Q2,1,Employment Growth,55.209275578130914,44.7907244218691
+Real estate activities (L),2026Q2,11000.0,2027Q2,1,Employment Growth,54.23168477484447,45.76831522515553
+Accommodation and food service activities (I),2026Q2,195100.0,2027Q2,1,Employment Growth,53.597345871022874,46.402654128977126
+"Arts, entertainment and recreation (R)",2026Q2,32900.0,2027Q2,0,No Employment Growth,38.72675946991661,61.273240530083385
+Other service activities (S),2026Q2,33100.0,2027Q2,0,No Employment Growth,29.793967249707958,70.20603275029201
