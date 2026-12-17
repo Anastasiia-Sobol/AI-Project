@@ -4,8 +4,6 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from sklearn.linear_model import LinearRegression
-from sklearn.preprocessing import PolynomialFeatures
-from sklearn.pipeline import make_pipeline
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
@@ -16,11 +14,13 @@ POPULATION = 5_100_000
 TARGET_YEARS = [2025, 2026, 2027, 2028]
 REQUIRED_COLUMN = "Type of Financing Scheme"
 
+
 def read_table(filepath: Path, nrows=None) -> pd.DataFrame:
     """Read either an Excel (.xlsx/.xls) or CSV dataset cleanly."""
     if filepath.suffix.lower() in [".xlsx", ".xls"]:
         return pd.read_excel(filepath, nrows=nrows)
     return pd.read_csv(filepath, nrows=nrows)
+
 
 def is_valid_raw_sha09(filepath: Path) -> bool:
     """Verify that a file is a raw CSO SHA09 dataset and not a generated forecast output."""
@@ -33,11 +33,11 @@ def is_valid_raw_sha09(filepath: Path) -> bool:
     except Exception:
         return False
 
+
 def find_healthcare_dataset() -> Path:
     """Locate healthcare expenditure.xlsx or SHA09.csv across common project folders."""
     script_dir = Path(__file__).resolve().parent
     home_dir = Path.home()
-
     search_dirs = [
         script_dir,
         Path.cwd(),
@@ -67,11 +67,12 @@ def find_healthcare_dataset() -> Path:
         f"Please place the CSO SHA09 file into: {script_dir}"
     )
 
+
 # ==============================================================================
-# PART 1: EXPLORATORY DATA ANALYSIS, CLEANING & FEATURE ENGINEERING
+# PART 1: EXPLORATORY DATA ANALYSIS & CLEANING
 # ==============================================================================
 def load_and_explore_data(filepath: Path, population: int = POPULATION) -> pd.DataFrame:
-    """Audit raw CSO SHA09 table, filter household out-of-pocket costs, and engineer features."""
+    """Audit raw CSO SHA09 table, filter household out-of-pocket costs, and compute YoY changes."""
     print(f"Loading raw CSO dataset from: {filepath}")
     raw_df = read_table(filepath)
     raw_df.columns = [str(col).strip() for col in raw_df.columns]
@@ -103,13 +104,9 @@ def load_and_explore_data(filepath: Path, population: int = POPULATION) -> pd.Da
         clean_df["VALUE"] * 1_000_000 / population
     ) / 12.0
 
-    # Time-series engineered features
+    # Year-over-year change for charting
     clean_df["YoY_Change_EUR"] = clean_df["Monthly_Medical_Reserve"].diff()
     clean_df["YoY_Growth_Pct"] = clean_df["Monthly_Medical_Reserve"].pct_change() * 100
-    clean_df["Lag_1"] = clean_df["Monthly_Medical_Reserve"].shift(1)
-    clean_df["Rolling_Mean_2"] = (
-        clean_df["Monthly_Medical_Reserve"].shift(1).rolling(2).mean()
-    )
 
     stats = clean_df["Monthly_Medical_Reserve"].agg(["mean", "std", "min", "max"])
     corr_val = clean_df[["Year", "Monthly_Medical_Reserve"]].corr().iloc[0, 1]
@@ -126,11 +123,12 @@ def load_and_explore_data(filepath: Path, population: int = POPULATION) -> pd.Da
 
     return clean_df
 
+
 # ==============================================================================
-# PART 2: CHRONOLOGICAL TRAIN/TEST EVALUATION & MODEL BENCHMARKING
+# PART 2: CHRONOLOGICAL TRAIN/TEST EVALUATION (OLS LINEAR REGRESSION)
 # ==============================================================================
 def evaluate_models(df: pd.DataFrame) -> pd.DataFrame:
-    """Evaluate OLS Linear Regression, Polynomial (Degree 2), and Lag models on 80/20 split."""
+    """Evaluate OLS Linear Regression on an unshuffled chronological 80/20 split."""
     X = df[["Year"]]
     y = df["Monthly_Medical_Reserve"]
 
@@ -139,57 +137,26 @@ def evaluate_models(df: pd.DataFrame) -> pd.DataFrame:
         X, y, test_size=0.2, shuffle=False
     )
 
-    # Model 1: Baseline OLS Linear Regression
     ols_eval = LinearRegression().fit(X_train, y_train)
     ols_train_pred = ols_eval.predict(X_train)
     ols_test_pred = ols_eval.predict(X_test)
 
-    # Model 2: Polynomial Regression (Degree 2)
-    poly_eval = make_pipeline(PolynomialFeatures(degree=2), LinearRegression())
-    poly_eval.fit(X_train, y_train)
-    poly_train_pred = poly_eval.predict(X_train)
-    poly_test_pred = poly_eval.predict(X_test)
-
-    # Model 3: Autoregressive Lag Model (Lag_1 + Rolling_Mean_2)
-    lag_df = df.dropna(subset=["Lag_1", "Rolling_Mean_2"]).copy()
-    X_lag = lag_df[["Year", "Lag_1", "Rolling_Mean_2"]]
-    y_lag = lag_df["Monthly_Medical_Reserve"]
-    X_lag_train, X_lag_test = X_lag.iloc[:-3], X_lag.iloc[-3:]
-    y_lag_train, y_lag_test = y_lag.iloc[:-3], y_lag.iloc[-3:]
-
-    lag_eval = LinearRegression().fit(X_lag_train, y_lag_train)
-    lag_train_pred = lag_eval.predict(X_lag_train)
-    lag_test_pred = lag_eval.predict(X_lag_test)
-
-    comparison = pd.DataFrame([
+    results = pd.DataFrame([
         {
-            "Model": "Baseline OLS Linear Regression",
+            "Model": "OLS Linear Regression",
             "Train_MAE (EUR)": round(mean_absolute_error(y_train, ols_train_pred), 2),
             "Test_MAE (EUR)": round(mean_absolute_error(y_test, ols_test_pred), 2),
             "Test_RMSE (EUR)": round(np.sqrt(mean_squared_error(y_test, ols_test_pred)), 2),
             "Test_R2": round(r2_score(y_test, ols_test_pred), 2),
-        },
-        {
-            "Model": "Enhanced Polynomial (Degree 2)",
-            "Train_MAE (EUR)": round(mean_absolute_error(y_train, poly_train_pred), 2),
-            "Test_MAE (EUR)": round(mean_absolute_error(y_test, poly_test_pred), 2),
-            "Test_RMSE (EUR)": round(np.sqrt(mean_squared_error(y_test, poly_test_pred)), 2),
-            "Test_R2": round(r2_score(y_test, poly_test_pred), 2),
-        },
-        {
-            "Model": "Autoregressive Lag (Lag_1 + Roll_2)",
-            "Train_MAE (EUR)": round(mean_absolute_error(y_lag_train, lag_train_pred), 2),
-            "Test_MAE (EUR)": round(mean_absolute_error(y_lag_test, lag_test_pred), 2),
-            "Test_RMSE (EUR)": round(np.sqrt(mean_squared_error(y_lag_test, lag_test_pred)), 2),
-            "Test_R2": round(r2_score(y_lag_test, lag_test_pred), 2),
-        },
+        }
     ])
 
     print("\n=== PART 2: CHRONOLOGICAL HOLDOUT EVALUATION (Train: 2011-2021 | Test: 2022-2024) ===")
     print(f"Training years: {len(X_train)} | Testing years: {len(X_test)}")
-    print(comparison.to_string(index=False))
+    print(results.to_string(index=False))
 
-    return comparison
+    return results
+
 
 # ==============================================================================
 # PART 3: FULL-HISTORY REFIT, MODEL EXPORT (.CSV & .PKL) & PREDICTION HELPER
@@ -207,11 +174,8 @@ def train_and_forecast(
     slope = float(final_ols.coef_[0])
     intercept = float(final_ols.intercept_)
 
-    final_poly = make_pipeline(PolynomialFeatures(degree=2), LinearRegression()).fit(X_full, y_full)
-
     future_df = pd.DataFrame({"Year": future_years})
     future_df["OLS_Predicted_Reserve (EUR)"] = final_ols.predict(future_df[["Year"]])
-    future_df["Poly_Sensitivity_Reserve (EUR)"] = final_poly.predict(future_df[["Year"]])
 
     # 95% Prediction Interval (df = 12, two-tailed t_crit = 2.179)
     n = len(X_full)
@@ -221,9 +185,9 @@ def train_and_forecast(
     residuals = y_full.values - final_ols.predict(X_full)
     s_err = np.sqrt(np.sum(residuals ** 2) / (n - 2))
     t_crit = 2.179
-
     future_x = future_df["Year"].values
     pred_se = s_err * np.sqrt(1 + (1 / n) + ((future_x - x_mean) ** 2) / sxx)
+
     future_df["Lower_95_CI (EUR)"] = future_df["OLS_Predicted_Reserve (EUR)"] - t_crit * pred_se
     future_df["Upper_95_CI (EUR)"] = future_df["OLS_Predicted_Reserve (EUR)"] + t_crit * pred_se
 
@@ -235,7 +199,7 @@ def train_and_forecast(
     print(future_df.round(2).to_string(index=False))
 
     if output_dir is not None:
-        output_csv = output_dir / "SHA09_forecast_output.csv"
+        output_csv = output_dir / "healthcare_forecast_output.csv"
         future_df.round(2).to_csv(output_csv, index=False)
 
         # Export .pkl model bundle to match team Streamlit architecture (moveOut_app.py)
@@ -247,10 +211,12 @@ def train_and_forecast(
         }
         output_pkl = output_dir / "healthcare_expenditure_model.pkl"
         joblib.dump(model_bundle, output_pkl)
+
         print(f"\nSaved forecast CSV to : {output_csv}")
         print(f"Saved model bundle to : {output_pkl}")
 
     return final_ols, future_df
+
 
 def predict_healthcare(
     model: LinearRegression,
@@ -263,12 +229,13 @@ def predict_healthcare(
     total_reserve = round(per_person * household_size, 2)
     return total_reserve, f"OLS Linear Regression ({target_year}, {household_size} person(s))"
 
+
 # ==============================================================================
 # PART 4: VISUALISATION & TERMINAL HEALTHCARE AFFORDABILITY CALCULATOR
 # ==============================================================================
 def plot_results(df: pd.DataFrame, forecast_df: pd.DataFrame, output_dir: Path) -> None:
-    """Generate two-panel forecast + YoY inflation chart and save to disk."""
-    chart_path = output_dir / "SHA09_medical_reserve_forecast_enhanced.png"
+    """Generate two-panel OLS forecast + YoY inflation chart and save to disk."""
+    chart_path = output_dir / "healthcare_medical_reserve_forecast_enhanced.png"
     fig, (ax1, ax2) = plt.subplots(
         2, 1, figsize=(10.5, 8.2), gridspec_kw={"height_ratios": [2.2, 1]}
     )
@@ -288,17 +255,7 @@ def plot_results(df: pd.DataFrame, forecast_df: pd.DataFrame, output_dir: Path) 
         linestyle="--",
         color="#D97706",
         linewidth=2.4,
-        label="Baseline OLS Forecast (2025-2028)",
-    )
-    ax1.plot(
-        forecast_df["Year"],
-        forecast_df["Poly_Sensitivity_Reserve (EUR)"],
-        marker="s",
-        linestyle="-.",
-        color="#0F6B78",
-        linewidth=1.8,
-        alpha=0.85,
-        label="Polynomial Sensitivity Trend (Degree 2)",
+        label="OLS Linear Regression Forecast (2025-2028)",
     )
     ax1.fill_between(
         forecast_df["Year"],
@@ -321,7 +278,7 @@ def plot_results(df: pd.DataFrame, forecast_df: pd.DataFrame, output_dir: Path) 
     )
     est_2026 = forecast_df[forecast_df["Year"] == 2026].iloc[0]
     ax1.annotate(
-        f"2026 Baseline: EUR {est_2026['OLS_Predicted_Reserve (EUR)']:.2f}/mo",
+        f"2026 Forecast: EUR {est_2026['OLS_Predicted_Reserve (EUR)']:.2f}/mo",
         xy=(2026, est_2026["OLS_Predicted_Reserve (EUR)"]),
         xytext=(2025.2, 54.0),
         arrowprops=dict(arrowstyle="->", color="#B45309", lw=1.1),
@@ -329,7 +286,6 @@ def plot_results(df: pd.DataFrame, forecast_df: pd.DataFrame, output_dir: Path) 
         fontweight="bold",
         color="#B45309",
     )
-
     ax1.axvline(2024.5, linestyle=":", color="#64748B", linewidth=1.5)
     ax1.set_title(
         "Monthly Out-of-Pocket Medical Reserve per Person in Ireland (2011-2028)",
@@ -366,6 +322,7 @@ def plot_results(df: pd.DataFrame, forecast_df: pd.DataFrame, output_dir: Path) 
     plt.show()
     print(f"Enhanced two-panel chart saved to: {chart_path}")
 
+
 def get_income_bracket():
     """Shared monthly take-home income brackets aligned with the team rental calculator."""
     brackets = [
@@ -379,7 +336,6 @@ def get_income_bracket():
     print("\nSelect Your Monthly Net (Take-Home) Income Range:")
     for i, (label, _, _, _) in enumerate(brackets, start=1):
         print(f"  {i}. {label}")
-
     while True:
         choice = input("Enter choice (1-6, or press Enter for default 3): ").strip()
         if choice == "":
@@ -388,12 +344,12 @@ def get_income_bracket():
             return brackets[int(choice) - 1]
         print("Please enter a number from 1 to 6.")
 
+
 def run_healthcare_calculator(model: LinearRegression) -> None:
     """Terminal-based healthcare affordability calculator matching team rent calculator style."""
     print("\n" + "=" * 62)
     print("   IRISH HEALTHCARE RESERVE CALCULATOR (2026-2028)")
     print("=" * 62)
-
     bracket_label, low_inc, mid_inc, high_inc = get_income_bracket()
 
     while True:
@@ -408,7 +364,6 @@ def run_healthcare_calculator(model: LinearRegression) -> None:
 
     print(f"\nHealthcare Reserve Forecast | Income: {bracket_label} | Household: {household_size}")
     print("-" * 62)
-
     for yr in [2026, 2027, 2028]:
         reserve, _ = predict_healthcare(model, target_year=yr, household_size=household_size)
         share_pct = round((reserve / mid_inc) * 100, 2)
@@ -417,8 +372,8 @@ def run_healthcare_calculator(model: LinearRegression) -> None:
             f"  Year {yr} | Reserve: EUR {reserve:>6,.2f}/mo | "
             f"Share of mid income: {share_pct:>4.2f}% [{status}]"
         )
-
     print("-" * 62)
+
     reserve_2026, _ = predict_healthcare(model, target_year=2026, household_size=household_size)
     if (reserve_2026 / mid_inc) <= 0.03:
         print("Recommendation: AFFORDABLE MEDICAL BUFFER")
@@ -428,18 +383,17 @@ def run_healthcare_calculator(model: LinearRegression) -> None:
         print("  Household medical reserve exceeds 3.0% of your midpoint net income.")
     print("=" * 62)
 
+
 # ==============================================================================
 # MAIN EXECUTION PIPELINE
 # ==============================================================================
 if __name__ == "__main__":
     script_folder = Path(__file__).resolve().parent
     dataset_path = find_healthcare_dataset()
-
     dataset_clean = load_and_explore_data(dataset_path, POPULATION)
-    eval_comparison = evaluate_models(dataset_clean)
+    eval_results = evaluate_models(dataset_clean)
     final_ols_model, forecast_table = train_and_forecast(
         dataset_clean, TARGET_YEARS, script_folder
     )
-
     plot_results(dataset_clean, forecast_table, script_folder)
     run_healthcare_calculator(final_ols_model)
