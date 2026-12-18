@@ -407,7 +407,7 @@ print("R-squared:", rSquared)
 #Algorithm 2: Decision Tree Regression
 #----------------------------------------------------------------------
 
-# Uses Pipeling to combine the encoded categorical data transformed earlier as the Preprocessor and the RandomForestRegressor algorithm as the regressor.
+# Uses Pipeling to combine the encoded categorical data transformed earlier as the Preprocessor and the DecisionTreeRegressor algorithm as the regressor.
 decision_tree_model = Pipeline([
     ("encoded_categorical_data", encoded_categorical_data),
     # random_state=42 below ensures that the results are reproducible when re-running the model's random processes
