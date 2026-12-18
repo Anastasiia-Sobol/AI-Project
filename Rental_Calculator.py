@@ -166,7 +166,7 @@ def predict_rent(location, bedrooms, df_model, linear_regression_model):
 
 
 #-----------------------------------------------------------------------------------------------
-# Part 4: Developing the Terminal-Based User Input Calculator              
+# Part 4: Developing the Streamlit User Input Calculator              
 #-----------------------------------------------------------------------------------------------
 
 def make_rental_calculator():
