@@ -218,7 +218,7 @@ import warnings
 from statsmodels.tools.sm_exceptions import ConvergenceWarning
 
 
-"""
+
 # Creates two-dimensional series (X) as Quarter Number, and one-dimensional series (y) as VALUE
 X = df_quarterly_rent[["Quarter Number"]]
 y = df_quarterly_rent["VALUE"]
@@ -262,7 +262,7 @@ plt.plot(X, model.predict(X), label="Predicted Rental Values")
 plt.title("Combined Scatter Plot and Line Plot to show Real Rental Values and Predicted Rental Values")
 plt.legend()
 plt.show()
-"""
+
 
 
 # Part 2 Section 2: Further Modelling
@@ -365,7 +365,7 @@ print(y_train.shape, y_test.shape)
 #Algorithm 1: Multiple Linear Regression (This is different from the Linear Regression calculated on time only earlier, as it takes all the predictors X variables into account)
 #----------------------------------------------------------------------
 
-# Uses Pipeling to combine the encoded categorical data transformed earlier as the Preprocessor and the LinearRegression algorithm as the regressor.
+# Uses Pipeline to combine the encoded categorical data transformed earlier as the Preprocessor and the LinearRegression algorithm as the regressor.
 linear_regression_model = Pipeline([
     ("encoded_categorical_data", encoded_categorical_data),
     ("regressor", LinearRegression())
@@ -402,7 +402,7 @@ print("Root Mean Squared Error:", rootmeanSquaredError)
 rSquared = r2_score(y_test, predictions)
 print("R-squared:", rSquared)
 
-"""
+
 #----------------------------------------------------------------------
 #Algorithm 2: Decision Tree Regression
 #----------------------------------------------------------------------
@@ -460,7 +460,7 @@ print("Root Mean Squared Error:", rootmeanSquaredError_Forest)
 
 rSquared_Forest = r2_score(y_test, random_forest_predictions)
 print("R-squared:", rSquared_Forest)
-"""
+
 
 
 #----------------------------------------------------------------------
@@ -551,13 +551,13 @@ location_bedroom_combinations = df_model[
 ].drop_duplicates()
 
 print("Total location-bedroom combinations:",
-      len(location_bedroom_combinations))
+    len(location_bedroom_combinations))
 
 print("\nBedroom categories:")
 print(df_model["Number of Bedrooms"].unique())
 
 print("\nNumber of locations:",
-      df_model["Location"].nunique())
+    df_model["Location"].nunique())
 
 # It has been found that there are 374 available locations. The following code checks their availability by quarter.
 quarter_counts = df_model.groupby(
@@ -585,7 +585,7 @@ for location, bedroom in location_bedroom_combinations.values:
     if len(combination_data) != 24:
         continue
     
-    # Splits this combnined data into training and testing subsets.
+    # Splits this combined data into training and testing subsets.
     exponential_training_data = combination_data["VALUE"].iloc[:20]
     exponential_testing_data = combination_data["VALUE"].iloc[20:]
 
@@ -730,7 +730,7 @@ for location, bedroom in location_bedroom_combinations.values:
         freq="Q"
     )
 
-    # Try means that the model will attempt to execute this training of the ARIMA model for all combinations, regardless of whether some of the combinnations are unsuccessful.
+    # Try means that the model will attempt to execute this training of the ARIMA model for all combinations, regardless of whether some of the combinations are unsuccessful.
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -789,6 +789,107 @@ positive_r_squared_ARIMA = (
 
 print("Positive R-squared:", positive_r_squared_ARIMA)
 print("Negative or zero R-squared:", 446 - positive_r_squared_ARIMA)
+
+
+
+# Part 2 Section 3: Affordability Classification Evaluation using Confusion Matrices, Precision Score, Recall Score and F1 Score
+
+# Relevant imports
+from sklearn.metrics import (
+    accuracy_score,
+    confusion_matrix,
+    precision_score,
+    recall_score,
+    f1_score,
+    classification_report,
+    ConfusionMatrixDisplay
+)
+
+# Benchmark monthly net income (€2,300/mo -> €805/mo max affordable rent at 35%)
+benchmark_income = 2300.0
+affordability_threshold = benchmark_income * 0.35
+
+# Identify which (Location, Number of Bedrooms) pairs have full 24-quarter history
+full_history_pairs = set(quarter_counts[quarter_counts == 24].index)
+# Creates a dictionary which the prediction results will be stored in
+arima_test_cache = {}
+
+# Loops through each of the 446 pairs that have full location and Number of Bedrooms history, extracting the location as "loc" and the Number of Bedrooms as "bed" for each
+for loc, bed in full_history_pairs:
+    # Filters the data chronologically with the location and number of bedrooms values for each
+    series_data = df_model[
+        (df_model["Location"] == loc) &
+        (df_model["Number of Bedrooms"] == bed)
+    ].sort_values("Quarter Number")
+
+    # Takes a copy of the df_model data using the first 20 quarters as training.
+    train_s = series_data["VALUE"].iloc[:20].copy()
+    # Attaches quarterly timestamps to train_s
+    train_s.index = pd.PeriodIndex(series_data["Quarter"].iloc[:20], freq="Q")
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+
+        # Fits the ARIMA model
+        m = ARIMA(train_s, order=(1, 1, 1), trend="t").fit()
+    # Forecasts the 4 quarters of 2025
+    arima_test_cache[(loc, bed)] = m.forecast(steps=4).values
+
+# Runs the trained Multiples Linear REgression model on the testing data (2025 data)
+mlr_all_test_preds = linear_regression_model.predict(X_test)
+hybrid_test_preds = []
+
+# Loops through the testing data row by row
+for idx, (_, row) in enumerate(X_test.iterrows()):
+
+    # Extracts the Location and Number of Bedrooms for each row
+    pair = (row["Location"], row["Number of Bedrooms"])
+
+    # Checks if the pair has a full ARIMA forecast saved in the dictionary arima_test_cache
+    if pair in arima_test_cache:
+        step_idx = int(row["Quarter Number"]) - 21
+        hybrid_test_preds.append(arima_test_cache[pair][step_idx])
+    # If the pair had limited history and therefore was not saved in arima_test_cache due to limited data:
+    else:
+        # Uses the Multiples Linear Regression prediction instead
+        hybrid_test_preds.append(mlr_all_test_preds[idx])
+
+hybrid_test_preds = np.array(hybrid_test_preds)
+
+# Checks the actual 2025 rents and predicted 2025 rents against the 35% threshold
+y_test_affordable = (y_test.values <= affordability_threshold).astype(int)
+y_pred_affordable = (hybrid_test_preds <= affordability_threshold).astype(int)
+
+# Counts how many exactly correct matches occurred between the actual 2025 values and predicted 2025 values with the various Accuracy tests
+acc = accuracy_score(y_test_affordable, y_pred_affordable)
+cm = confusion_matrix(y_test_affordable, y_pred_affordable)
+precision = precision_score(y_test_affordable, y_pred_affordable)
+recall = recall_score(y_test_affordable, y_pred_affordable)
+f1 = f1_score(y_test_affordable, y_pred_affordable)
+
+
+print("\n--- Downstream 35% Affordability Decision Classification (2025 Test Set) ---")
+print(f"Benchmark Income: €{benchmark_income:,.2f}/mo | Max Rent (35%): €{affordability_threshold:,.2f}/mo")
+
+# Formats each accuracy score to 4 decimal places
+print(f"Accuracy:  {acc:.4f}")
+print(f"Precision: {precision:.4f}")
+print(f"Recall:    {recall:.4f}")
+print(f"F1 Score:  {f1:.4f}")
+print("Confusion Matrix:\n", cm)
+print("\nClassification Report:\n", classification_report(
+    y_test_affordable,
+    y_pred_affordable,
+    target_names=["Unaffordable (>35%)", "Affordable (<=35%)"]
+))
+
+disp = ConfusionMatrixDisplay(
+    confusion_matrix=cm,
+    display_labels=["Unaffordable (>35%)", "Affordable (<=35%)"]
+)
+disp.plot(cmap="Blues")
+plt.title("35% Affordability Decision Confusion Matrix (Hybrid ARIMA + MLR)")
+plt.show()
 
 
 
